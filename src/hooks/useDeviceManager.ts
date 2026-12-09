@@ -17,6 +17,9 @@ export interface DeviceSlot {
 
 const MAX_DEVICES = 3;
 
+/** How a connect attempt ended, so the UI can offer troubleshooting help. */
+export type ConnectResult = 'ok' | 'cancelled' | 'failed' | 'unsupported' | 'skipped';
+
 function createSlotId(): string {
   return `dev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -54,8 +57,8 @@ export function useDeviceManager() {
     });
   }, []);
 
-  const connectDevice = useCallback(async () => {
-    if (managersRef.current.size >= MAX_DEVICES) return;
+  const connectDevice = useCallback(async (): Promise<ConnectResult> => {
+    if (managersRef.current.size >= MAX_DEVICES) return 'skipped';
 
     const id = createSlotId();
     const mgr = new BleManager();
@@ -103,12 +106,19 @@ export function useDeviceManager() {
       await mgr.requestDevice(['EMW', 'Strong Vibes Knob'], ['00001221-1313-71be-1221-785dfeabc321']);
       await mgr.connect();
       await mgr.discoverServices('00001221-1313-71be-1221-785dfeabc321');
+      return 'ok';
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Connection failed';
       updateSlot(id, { error: msg });
       if (mgr.state === BleState.Disconnected || mgr.state === BleState.Error) {
         removeSlot(id);
       }
+      if (typeof navigator === 'undefined' || !navigator.bluetooth) return 'unsupported';
+      // Chrome rejects with NotFoundError when the chooser is closed without a
+      // pick, which is also what a user sees when the wand isn't advertising
+      // (e.g. it's held by another app).
+      if (e instanceof DOMException && e.name === 'NotFoundError') return 'cancelled';
+      return 'failed';
     }
   }, [updateSlot, removeSlot]);
 

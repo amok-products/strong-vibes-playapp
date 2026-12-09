@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 AMOK / Europe Magic Wand
 
-import { Bluetooth, BluetoothOff, Signal, Loader2, Sun, Moon, Plus, X, ShieldAlert } from 'lucide-react';
+import { Bluetooth, BluetoothOff, Signal, Loader2, Sun, Moon, Plus, X, ShieldAlert, LifeBuoy } from 'lucide-react';
 import { BleState } from '../ble/types';
 import type { DeviceSlot } from '../hooks/useDeviceManager';
 import { OPEN_SAFETY_EVENT } from './SafetyNotice';
@@ -14,6 +14,7 @@ interface ConnectionPanelProps {
   onSelectDevice: (id: string) => void;
   onConnectNew: () => void;
   onDisconnect: (id: string) => void;
+  onOpenHelp: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
 }
@@ -33,6 +34,7 @@ export default function ConnectionPanel({
   onSelectDevice,
   onConnectNew,
   onDisconnect,
+  onOpenHelp,
   theme,
   onToggleTheme,
 }: ConnectionPanelProps) {
@@ -152,6 +154,14 @@ export default function ConnectionPanel({
               {slots.filter(s => s.state === BleState.Ready).length}/{slots.length} active
             </span>
           )}
+
+          <button
+            onClick={onOpenHelp}
+            className="btn-ghost btn-sm rounded-full p-1.5"
+            title="Connection help"
+          >
+            <LifeBuoy className="w-4 h-4" />
+          </button>
 
           <button
             onClick={() => window.dispatchEvent(new Event(OPEN_SAFETY_EVENT))}

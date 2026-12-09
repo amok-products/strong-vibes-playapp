@@ -5,6 +5,26 @@ All notable changes to Strong Vibes Playapp are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [2.15.0] - 2026-12-09
+
+Connection troubleshooting help.
+
+### Added
+- **Connection help panel** (`src/components/ConnectionHelp.tsx`). It appears
+  below the header when connecting doesn't succeed: when the device chooser is
+  closed without picking a wand, when the connect fails, when the browser has
+  no Web Bluetooth, or when a connected EMW stays silent for 8 s (no
+  Device.Info or Motor.State). It explains that the wand serves the first app
+  that talks to it after power-on. It then gives the fix: close the EMW app
+  (Android and iOS steps), unplug the wand for at least 30 seconds, and connect
+  from the Playapp first. A **Connect again** button is included. The panel can
+  also be opened at any time from the new life-buoy button in the header.
+
+### Changed
+- `useDeviceManager().connectDevice()` now resolves to a `ConnectResult`
+  (`'ok' | 'cancelled' | 'failed' | 'unsupported' | 'skipped'`) so callers can
+  react to the outcome.
+
 ## [2.14.3] - 2026-07-04
 
 Doc/CI pre-launch fixes (no app behavior changed).
