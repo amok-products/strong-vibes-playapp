@@ -29,6 +29,8 @@ import { useTheme } from './hooks/useTheme';
 import { useDeviceManager } from './hooks/useDeviceManager';
 import { registerEmergencyStop } from './lib/emergencyStop';
 import ConnectionPanel from './components/ConnectionPanel';
+import ConnectionHelp from './components/ConnectionHelp';
+import type { ConnectionHelpReason } from './components/ConnectionHelp';
 import SafetyNotice from './components/SafetyNotice';
 import TabNavigation from './components/TabNavigation';
 import type { TabId } from './components/TabNavigation';
@@ -37,6 +39,17 @@ import DesignerTab from './components/designer/DesignerTab';
 import PlayTab from './components/play/PlayTab';
 
 const MAX_LOG_ENTRIES = 500;
+
+// How long a freshly connected EMW may stay silent on 1227 before we show the
+// troubleshooting help. The Device.Info pull ladder ends ~5.7 s after connect;
+// silence past that almost always means the wand is locked to the EMW app's
+// protocol for this power cycle (it drops Vibe frames without any reply).
+const NO_RESPONSE_HELP_MS = 8000;
+
+interface ConnectionHelpState {
+  reason: ConnectionHelpReason;
+  slotId?: string;
+}
 
 interface DeviceState {
   motorState: MotorStateInfo | null;
@@ -93,6 +106,19 @@ function App() {
   const subscribedSlotsRef = useRef<Set<string>>(new Set());
   const reassemblersRef = useRef<Map<string, VibeFifoReassembler>>(new Map());
   const settingsWritesRef = useRef<Map<string, SettingsWriteController>>(new Map());
+  const respondedSlotsRef = useRef<Set<string>>(new Set());
+  const noResponseTimersRef = useRef<Map<string, number>>(new Map());
+
+  const [connectionHelp, setConnectionHelp] = useState<ConnectionHelpState | null>(null);
+
+  const connectDevice = dm.connectDevice;
+  const handleConnectNew = useCallback(async () => {
+    setConnectionHelp(null);
+    const result = await connectDevice();
+    if (result === 'cancelled') setConnectionHelp({ reason: 'not-found' });
+    else if (result === 'failed') setConnectionHelp({ reason: 'failed' });
+    else if (result === 'unsupported') setConnectionHelp({ reason: 'unsupported' });
+  }, [connectDevice]);
 
   const getDeviceState = useCallback((slotId: string): DeviceState => {
     let ds = deviceStatesRef.current.get(slotId);
@@ -230,6 +256,15 @@ function App() {
         addTraffic(slot.id, createTrafficEntry('receive', charUuid, bytes));
 
         if (charUuid === VIBE_UUIDS.readBufferSegment) {
+          if (!respondedSlotsRef.current.has(slot.id)) {
+            respondedSlotsRef.current.add(slot.id);
+            const timer = noResponseTimersRef.current.get(slot.id);
+            if (timer !== undefined) {
+              window.clearTimeout(timer);
+              noResponseTimersRef.current.delete(slot.id);
+            }
+            setConnectionHelp(h => (h?.reason === 'no-response' && h.slotId === slot.id ? null : h));
+          }
           let reassembler = reassemblersRef.current.get(slot.id);
           if (!reassembler) {
             reassembler = new VibeFifoReassembler();
@@ -262,6 +297,17 @@ function App() {
           if (!pulledSlotsRef.current.has(slot.id)) {
             pulledSlotsRef.current.add(slot.id);
             startDeviceInfoPull(slot.id);
+            // Only the massager answers Device.Info; the Knob bridge doesn't,
+            // so its silence is normal and must not trigger the help.
+            if (slot.deviceName.startsWith('EMW') && !noResponseTimersRef.current.has(slot.id)) {
+              const slotId = slot.id;
+              noResponseTimersRef.current.set(slotId, window.setTimeout(() => {
+                noResponseTimersRef.current.delete(slotId);
+                if (!respondedSlotsRef.current.has(slotId)) {
+                  setConnectionHelp({ reason: 'no-response', slotId });
+                }
+              }, NO_RESPONSE_HELP_MS));
+            }
           }
         }
       };
@@ -278,6 +324,12 @@ function App() {
         pulledSlotsRef.current.delete(id);
         subscribedSlotsRef.current.delete(id);
         reassemblersRef.current.delete(id);
+        respondedSlotsRef.current.delete(id);
+        const nrt = noResponseTimersRef.current.get(id);
+        if (nrt !== undefined) {
+          window.clearTimeout(nrt);
+          noResponseTimersRef.current.delete(id);
+        }
         const sw = settingsWritesRef.current.get(id);
         if (sw) {
           window.clearTimeout(sw.timer);
@@ -520,11 +572,20 @@ function App() {
         activeSlotId={dm.activeSlotId}
         canAddDevice={dm.canAddDevice}
         onSelectDevice={dm.setActiveSlotId}
-        onConnectNew={dm.connectDevice}
+        onConnectNew={handleConnectNew}
         onDisconnect={handleDisconnectDevice}
+        onOpenHelp={() => setConnectionHelp({ reason: 'manual' })}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
+
+      {connectionHelp && (
+        <ConnectionHelp
+          reason={connectionHelp.reason}
+          onConnect={handleConnectNew}
+          onClose={() => setConnectionHelp(null)}
+        />
+      )}
 
       <main className="flex-1 overflow-y-auto">
         {/* Keep Assembler and Designer mounted to preserve state across tab switches */}
@@ -569,7 +630,7 @@ function App() {
             isPlaying={globalIsPlaying}
             onSetPlaying={setGlobalIsPlaying}
             onLogChunkGap={handleLogChunkGap}
-            onConnectDevice={dm.connectDevice}
+            onConnectDevice={handleConnectNew}
             deviceName={dm.activeSlot?.deviceName ?? ''}
           />
         </div>
